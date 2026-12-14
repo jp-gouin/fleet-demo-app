@@ -49,7 +49,7 @@ match no rule. ingress-nginx answers them with 404, so the app never renders.
 | `ConfigMap storefront-web` | `index.html` loads `/assets/app.js` and `/assets/style.css` |
 | `storefront` pod logs | only `GET /`, never `GET /assets/...` |
 | `shopper` logs | every session `bounced`, no purchases |
-| SUSE Observability | `shop_orders_total` / `shop_revenue_usd_total` flat at zero |
+| SUSE Observability | `chameleon_shop_synthetic_sessions{outcome="bounced"}` climbing, `chameleon_shop_synthetic_page_requests{code="404"}` for `/assets/*`, `chameleon_shop_orders` flat at zero |
 
 **Fix:** change `pathType: Exact` to `Prefix` on the `/` path. Commit it (Fleet
 redeploys) or let Liz open a PR.
@@ -61,19 +61,28 @@ With the shop fixed, orders flow again. Ask the SUSE Observability agent:
 > Create a dashboard for the most important metrics of my Chameleon Coffee
 > storefront app in the `blank-demo` namespace on the `local` cluster.
 
-What SUSE Observability has for this app:
+What SUSE Observability has for this app. These are the names as stored: the agent
+adds the `chameleon_` prefix and drops `_total`. Every series carries `namespace`,
+`deployment`, `service`, `pod_name` and `cluster_name` labels.
 
 | Source | Metrics |
 |---|---|
-| **Business metrics** (Prometheus `/metrics`, scraped by the agent via the `ad.stackstate.com/app.*` annotations, prefix `chameleon`) | `shop_orders_total{status}` (completed / payment_failed / catalog_error), `shop_revenue_usd_total`, `shop_order_value_usd` (histogram), `shop_items_sold_total{product}`, `shop_cart_additions_total{product}`, `shop_catalog_views_total`, `shop_payments_total{result}`, `shop_payment_duration_seconds` (histogram) |
-| **App RED metrics** (same endpoint) | `shop_http_requests_total{service,route,code}`, `shop_http_request_duration_seconds` (histogram), `shop_requests_in_flight` |
+| **Business metrics** (`/metrics` on the backend pods, scraped by the agent via the `ad.stackstate.com/app.*` annotations) | `chameleon_shop_orders{status}` (completed / payment_failed / catalog_error), `chameleon_shop_revenue_usd`, `chameleon_shop_order_value_usd_bucket/_sum/_count`, `chameleon_shop_items_sold{product}`, `chameleon_shop_cart_additions{product}`, `chameleon_shop_catalog_views`, `chameleon_shop_payments{result}`, `chameleon_shop_payment_duration_seconds_bucket/_sum/_count` |
+| **Per-service RED** (same endpoint) | `chameleon_shop_http_requests{service,route,code}`, `chameleon_shop_http_request_duration_seconds_bucket/_sum/_count`, `chameleon_shop_requests_in_flight` |
+| **Synthetic monitoring** (`shopper` pod) | `chameleon_shop_synthetic_sessions{outcome}` (purchased / abandoned / browsed / bounced), `chameleon_shop_synthetic_page_requests{path,code}`: page-load requests for `/`, `/assets/app.js` and `/assets/style.css` |
 | **eBPF, no instrumentation** | HTTP request rate, latency and error ratio between ingress → services → payment, plus the service topology |
 | **Kubernetes** | CPU, memory, restarts and replicas per workload |
 
-A good dashboard shows orders/min, revenue/min, checkout conversion, payment failure
-ratio, p95 checkout and payment latency, and request rate and errors per service.
-If you run Part B **after** Part A, the revenue panel shows the outage: a drop to
-zero while the page was blank, then the recovery after the fix.
+Counters are cumulative, so use `rate()` or `increase()`. Business counters are
+exported at 0 from startup, which makes an outage show up as a flat zero rather
+than missing data.
+
+A good dashboard shows orders/min, revenue/min, checkout conversion, bounce rate,
+payment failure ratio, p95 checkout and payment latency, and request rate and errors
+per service. If you run Part B **after** Part A, the dashboard tells the whole story:
+while the page was blank, the bounce rate was 100 %, `/assets/*` page requests
+returned 404, and orders and revenue were flat at zero. After the fix, all of them
+recover.
 
 Optional extras for Q&A:
 

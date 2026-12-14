@@ -17,6 +17,11 @@ spec:
       labels:
         app: shopper
         app.kubernetes.io/part-of: chameleon-coffee
+      annotations:
+        # SUSE Observability agent: scrape the synthetic-monitoring metrics.
+        ad.stackstate.com/shopper.check_names: '["openmetrics"]'
+        ad.stackstate.com/shopper.init_configs: '[{}]'
+        ad.stackstate.com/shopper.instances: '[{"prometheus_url": "http://%%host%%:8080/metrics", "namespace": "chameleon", "metrics": ["*"]}]'
     spec:
       securityContext:
         runAsNonRoot: true
@@ -27,6 +32,13 @@ spec:
         - name: shopper
           image: python:3.13-alpine
           command: ["python", "-u", "/app/shopper.py"]
+          ports:
+            - name: metrics
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
           env:
             # ingress-nginx runs as a hostPort DaemonSet: reach it on the node IP.
             - name: HOST_IP

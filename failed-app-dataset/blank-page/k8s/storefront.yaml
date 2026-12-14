@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storefront-web
+  labels:
+    app: storefront
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Chameleon Coffee</title>
+      <link rel="stylesheet" href="/assets/style.css">
+    </head>
+    <body>
+      <!-- Single-page app: everything below is rendered by /assets/app.js -->
+      <div id="app"></div>
+      <script src="/assets/app.js" defer></script>
+    </body>
+    </html>
+  app.js: |
+    (function () {
+      var app = document.getElementById('app');
+      app.innerHTML =
+        '<header><span class="logo">&#9749;</span><h1>Chameleon Coffee</h1>' +
+        '<p>Small-batch roasts, shipped fresh.</p></header>' +
+        '<main><div id="status" class="status">Loading catalog&hellip;</div>' +
+        '<section id="products" class="grid"></section></main>' +
+        '<footer>storefront v2.4.1 &middot; served by Kubernetes</footer>';
+
+      fetch('/api/products')
+        .then(function (r) {
+          if (!r.ok) { throw new Error('catalog-api returned HTTP ' + r.status); }
+          return r.json();
+        })
+        .then(function (data) {
+          document.getElementById('status').remove();
+          document.getElementById('products').innerHTML = data.products.map(function (p) {
+            return '<article class="card"><div class="swatch" style="background:' + p.color + '"></div>' +
+              '<h2>' + p.name + '</h2><p>' + p.notes + '</p>' +
+              '<div class="price">$' + p.price.toFixed(2) + '</div>' +
+              '<button>Add to cart</button></article>';
+          }).join('');
+        })
+        .catch(function (e) {
+          var s = document.getElementById('status');
+          s.className = 'status error';
+          s.textContent = 'Catalog unavailable: ' + e.message;
+        });
+    })();
+  style.css: |
+    :root { --green: #30ba78; --pine: #0c322c; --mint: #90ebcd; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+           background: var(--pine); color: #fff; min-height: 100vh; }
+    header { text-align: center; padding: 3rem 1rem 1.5rem; }
+    header h1 { margin: .25rem 0; font-size: 2.6rem; color: var(--green); }
+    header p { margin: 0; color: var(--mint); }
+    .logo { font-size: 3rem; }
+    main { max-width: 1000px; margin: 0 auto; padding: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.25rem; }
+    .card { background: #fff; color: var(--pine); border-radius: 12px; padding: 1.25rem;
+            box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+    .card h2 { margin: .75rem 0 .25rem; font-size: 1.2rem; }
+    .card p { flex: 1; margin: 0 0 1rem; color: #4b5b58; font-size: .95rem; }
+    .swatch { height: 90px; border-radius: 8px; }
+    .price { font-weight: 700; font-size: 1.3rem; margin-bottom: .75rem; }
+    button { background: var(--green); color: #fff; border: 0; border-radius: 6px;
+             padding: .6rem; font-size: 1rem; cursor: pointer; }
+    .status { text-align: center; padding: 1rem; color: var(--mint); }
+    .status.error { background: #e8494b; color: #fff; border-radius: 8px; }
+    footer { text-align: center; padding: 2rem; color: var(--mint); font-size: .85rem; }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storefront
+  labels:
+    app: storefront
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: storefront
+  template:
+    metadata:
+      labels:
+        app: storefront
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: web
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+      volumes:
+        - name: web
+          configMap:
+            name: storefront-web
+            items:
+              - key: index.html
+                path: index.html
+              - key: app.js
+                path: assets/app.js
+              - key: style.css
+                path: assets/style.css
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storefront
+  labels:
+    app: storefront
+spec:
+  selector:
+    app: storefront
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

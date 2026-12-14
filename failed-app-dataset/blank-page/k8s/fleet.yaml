@@ -1,6 +1,5 @@
 # Scenario 2 — "the page is blank".
 # Everything in this bundle is healthy (pods Ready, probes green, Fleet Ready),
 # yet the storefront renders an empty white page. See README.md.
-defaultNamespace: storefront
-kustomize:
-  dir: ./
+# (A GitRepo spec.targetNamespace, if set, overrides this.)
+defaultNamespace: blank-demo

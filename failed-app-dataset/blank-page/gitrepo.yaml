@@ -3,10 +3,11 @@
 apiVersion: fleet.cattle.io/v1alpha1
 kind: GitRepo
 metadata:
-  name: blank-page
+  name: blank-page-demo
   namespace: fleet-local
 spec:
   repo: https://github.com/jp-gouin/fleet-demo-app
   branch: main
   paths:
     - failed-app-dataset/blank-page/k8s
+  targetNamespace: blank-demo

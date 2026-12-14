@@ -1,7 +1,7 @@
 # Scenario 2: "The page is blank", then observe it with SUSE Observability
 
 **Chameleon Coffee** is a small online coffee shop on the `local` cluster
-(namespace `storefront`), which is observed by SUSE Observability:
+(namespace `blank-demo`), which is observed by SUSE Observability:
 
 ```
                       ingress-nginx  (storefront.10.144.103.244.sslip.io)
@@ -16,18 +16,21 @@
 - `storefront`: nginx serving a single-page app (`index.html` plus `/assets/app.js`
   and `/assets/style.css`).
 - `catalog-api`, `checkout-api`, `payment-service`: one stdlib-only Python script
-  ([k8s/app/shop.py](k8s/app/shop.py)) running in the stock `python:3.13-alpine`
+  (`shop.py` in [k8s/configmap-shop-app.yaml](k8s/configmap-shop-app.yaml)) running in the stock `python:3.13-alpine`
   image, with the `ROLE` env var selecting the service. Checkout prices the cart
   against the catalog and charges it through payment, which has realistic latency
   and a ~3 % failure rate.
-- `shopper`: a traffic generator ([k8s/app/shopper.py](k8s/app/shopper.py)). It
+- `shopper`: a traffic generator (`shopper.py` in the same ConfigMap). It
   starts ~40 sessions/min on a 30-minute wave. Each session loads the page **like a
   browser** (HTML, CSS, JS), browses, adds to cart and sometimes checks out. **If the
   page doesn't load, the visitor leaves**, so a front-end outage shows up as lost
   orders and revenue.
 
-There is nothing to build: all code ships as ConfigMaps (kustomize
-`configMapGenerator`). Editing a `.py` file rolls the pods.
+There is nothing to build: all code ships as plain ConfigMaps
+([configmap-shop-app.yaml](k8s/configmap-shop-app.yaml),
+[configmap-storefront-web.yaml](k8s/configmap-storefront-web.yaml)). After editing
+them, restart the pods (`kubectl rollout restart`), because a ConfigMap change
+doesn't roll them by itself.
 
 ## Part A: troubleshoot the blank page with Liz
 
@@ -43,7 +46,7 @@ match no rule. ingress-nginx answers them with 404, so the app never renders.
 | Where | What you see |
 |---|---|
 | `Ingress storefront` | `/` → `storefront` with `pathType: Exact`; the `/api/*` paths are `Prefix` |
-| `ConfigMap storefront-web-*` | `index.html` loads `/assets/app.js` and `/assets/style.css` |
+| `ConfigMap storefront-web` | `index.html` loads `/assets/app.js` and `/assets/style.css` |
 | `storefront` pod logs | only `GET /`, never `GET /assets/...` |
 | `shopper` logs | every session `bounced`, no purchases |
 | SUSE Observability | `shop_orders_total` / `shop_revenue_usd_total` flat at zero |
@@ -56,7 +59,7 @@ redeploys) or let Liz open a PR.
 With the shop fixed, orders flow again. Ask the SUSE Observability agent:
 
 > Create a dashboard for the most important metrics of my Chameleon Coffee
-> storefront app in the `storefront` namespace on the `local` cluster.
+> storefront app in the `blank-demo` namespace on the `local` cluster.
 
 What SUSE Observability has for this app:
 

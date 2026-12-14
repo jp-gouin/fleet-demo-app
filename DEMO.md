@@ -6,7 +6,7 @@ from this repo, on the lab Rancher (`rancher.lab.jpgouin.com`).
 | # | Scenario | Cluster / namespace | Fleet GitRepo | Path |
 |---|---|---|---|---|
 | 1 | Crashing app | `local` / `failapp` | `fleet-local/fail-app` | `failed-app-dataset/redis-java` |
-| 2 | Blank page (misconfigured Ingress), then a SUSE Observability dashboard | `local` / `storefront` | `fleet-local/blank-page` | `failed-app-dataset/blank-page/k8s` |
+| 2 | Blank page (misconfigured Ingress), then a SUSE Observability dashboard | `local` / `blank-demo` | `fleet-local/blank-page-demo` | `failed-app-dataset/blank-page/k8s` |
 | 3 | php2shell CVE remediation | `local` / `php2shell-demo` | `fleet-local/php2shell-demo` | `cve/php2shell/k8s` |
 
 ## 1. Crashing app: "Ask Liz" one-click troubleshooting
@@ -39,7 +39,7 @@ while all pods, probes, events and the Fleet bundle are healthy.
 
 1. Open the URL. The page is blank. Show the green workloads in Rancher.
 2. Ask Liz:
-   > The Chameleon Coffee storefront in namespace `storefront` on the local
+   > The Chameleon Coffee storefront in namespace `blank-demo` on the local
    > cluster shows a blank page in the browser, but all the pods look healthy.
    > Can you troubleshoot it?
 3. Liz has to correlate several resources: Ingress rules, Services and endpoints,
@@ -53,7 +53,7 @@ while all pods, probes, events and the Fleet bundle are healthy.
 
 5. Ask Liz:
    > Create a dashboard for the most important metrics of my Chameleon Coffee
-   > storefront app in the `storefront` namespace.
+   > storefront app in the `blank-demo` namespace.
 6. The dashboard is built from business metrics (orders, revenue, conversion,
    payment failures and latency), per-service RED metrics and eBPF HTTP telemetry.
    The revenue panel shows the outage from part A: zero while the page was blank,

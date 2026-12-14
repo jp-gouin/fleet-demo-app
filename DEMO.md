@@ -6,7 +6,7 @@ from this repo, on the lab Rancher (`rancher.lab.jpgouin.com`).
 | # | Scenario | Cluster / namespace | Fleet GitRepo | Path |
 |---|---|---|---|---|
 | 1 | Crashing app | `local` / `failapp` | `fleet-local/fail-app` | `failed-app-dataset/redis-java` |
-| 2 | Blank page (misconfigured Ingress) | `downstream` / `storefront` | `fleet-default/blank-page` | `failed-app-dataset/blank-page/k8s` |
+| 2 | Blank page (misconfigured Ingress), then a SUSE Observability dashboard | `local` / `storefront` | `fleet-local/blank-page` | `failed-app-dataset/blank-page/k8s` |
 | 3 | php2shell CVE remediation | `local` / `php2shell-demo` | `fleet-local/php2shell-demo` | `cve/php2shell/k8s` |
 
 ## 1. Crashing app: "Ask Liz" one-click troubleshooting
@@ -27,27 +27,42 @@ from this repo, on the lab Rancher (`rancher.lab.jpgouin.com`).
 
 **Message:** red workload → one click → root cause and fix in plain English.
 
-## 2. Blank page: everything is green, the site is broken
+## 2. Blank page, then a SUSE Observability dashboard
 
 **Setup:** see [failed-app-dataset/blank-page/README.md](failed-app-dataset/blank-page/README.md).
-http://storefront.10.144.103.243.sslip.io loads an empty white page, while all
-pods, probes, events and the Fleet bundle are healthy.
+The Chameleon Coffee shop (storefront, catalog, checkout and payment services) runs on
+`local`, which SUSE Observability observes. A `shopper` deployment simulates
+customers. http://storefront.10.144.103.244.sslip.io loads an empty white page,
+while all pods, probes, events and the Fleet bundle are healthy.
 
-**Flow:**
+**Flow, part A (Liz troubleshooting):**
 
 1. Open the URL. The page is blank. Show the green workloads in Rancher.
 2. Ask Liz:
-   > The Chameleon Coffee storefront in namespace `storefront` on the downstream
+   > The Chameleon Coffee storefront in namespace `storefront` on the local
    > cluster shows a blank page in the browser, but all the pods look healthy.
    > Can you troubleshoot it?
 3. Liz has to correlate several resources: Ingress rules, Services and endpoints,
    and the `index.html` in the `storefront-web` ConfigMap. It should find that the
    `/` path uses `pathType: Exact`, so `/assets/app.js` and `/assets/style.css` are
-   never routed and return 404 from Traefik.
+   never routed and return 404 from the ingress.
 4. Fix: change `pathType: Exact` to `Prefix` in `k8s/ingress.yaml`, then refresh.
-   The store renders.
+   The store renders, and the simulated shoppers start buying again.
 
-**Message:** Liz reasons across resources, not only over a single pod's logs.
+**Flow, part B (SUSE Observability agent):**
+
+5. Ask Liz:
+   > Create a dashboard for the most important metrics of my Chameleon Coffee
+   > storefront app in the `storefront` namespace.
+6. The dashboard is built from business metrics (orders, revenue, conversion,
+   payment failures and latency), per-service RED metrics and eBPF HTTP telemetry.
+   The revenue panel shows the outage from part A: zero while the page was blank,
+   then the recovery after the fix.
+
+**Message:** Liz reasons across resources, then turns raw telemetry into a business
+view in one sentence.
+
+**Requires:** deploy at least 30–60 min before the demo so the charts have history.
 
 ## 3. php2shell: CVE detection to GitOps remediation
 
@@ -71,7 +86,7 @@ pods, probes, events and the Fleet bundle are healthy.
 - **Scenario 1:** `deployment.yaml` on `main` references `:arm64`. If someone fixed
   it in the cluster directly, the GitRepo shows `Modified`: run **Force Update**.
 - **Scenario 2:** `k8s/ingress.yaml` on `main` has `pathType: Exact`. Same Force
-  Update rule applies.
+  Update rule applies. Delete the dashboard Liz created in SUSE Observability.
 - **Scenario 3:** `cve/php2shell/k8s/deployment.yaml` on `main` references `:8.3.6`.
   Revert the fix PR after each run.
 - Check that `harbor.10.144.103.243.sslip.io` answers before scenario 3.

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - storefront.yaml
+  - backend.yaml
+  - shopper.yaml
+  - ingress.yaml
+configMapGenerator:
+  # Static single-page frontend served by nginx.
+  - name: storefront-web
+    files:
+      - web/index.html
+      - web/app.js
+      - web/style.css
+  # Python (stdlib only) backend services and the traffic generator.
+  - name: shop-app
+    files:
+      - app/shop.py
+      - app/shopper.py
+generatorOptions:
+  labels:
+    app.kubernetes.io/part-of: chameleon-coffee

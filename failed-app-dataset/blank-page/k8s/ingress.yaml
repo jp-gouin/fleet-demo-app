@@ -4,17 +4,32 @@ metadata:
   name: storefront
   labels:
     app: storefront
+    app.kubernetes.io/part-of: chameleon-coffee
 spec:
-  ingressClassName: traefik
+  ingressClassName: nginx
   rules:
-    - host: storefront.10.144.103.243.sslip.io
+    - host: storefront.10.144.103.244.sslip.io
       http:
         paths:
-          - path: /api
+          - path: /api/products
             pathType: Prefix
             backend:
               service:
                 name: catalog-api
+                port:
+                  name: http
+          - path: /api/cart
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout-api
+                port:
+                  name: http
+          - path: /api/checkout
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout-api
                 port:
                   name: http
           - path: /

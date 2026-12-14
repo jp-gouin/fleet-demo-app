@@ -1,0 +1,66 @@
+# Traffic generator: simulated customers browsing and buying through the Ingress.
+# They leave when the page does not load, so a front-end outage costs orders.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopper
+  labels:
+    app: shopper
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shopper
+  template:
+    metadata:
+      labels:
+        app: shopper
+        app.kubernetes.io/part-of: chameleon-coffee
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: shopper
+          image: python:3.13-alpine
+          command: ["python", "-u", "/app/shopper.py"]
+          env:
+            # ingress-nginx runs as a hostPort DaemonSet: reach it on the node IP.
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: TARGET_URL
+              value: "http://$(HOST_IP)"
+            - name: HOST_HEADER
+              value: storefront.10.144.103.244.sslip.io
+            - name: SHOPPERS
+              value: "12"
+            - name: SESSIONS_PER_MIN
+              value: "40"
+            - name: WAVE_PERIOD_MIN
+              value: "30"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: shop-app

@@ -1,0 +1,41 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: storefront
+  labels:
+    app: storefront
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: storefront.10.144.103.244.sslip.io
+      http:
+        paths:
+          - path: /api/products
+            pathType: Prefix
+            backend:
+              service:
+                name: catalog-api
+                port:
+                  name: http
+          - path: /api/cart
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout-api
+                port:
+                  name: http
+          - path: /api/checkout
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout-api
+                port:
+                  name: http
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: storefront
+                port:
+                  name: http

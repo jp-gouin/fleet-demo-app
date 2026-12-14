@@ -1,0 +1,12 @@
+# Apply on the Rancher management (local) cluster.
+# The bundle runs on `local`, the cluster observed by SUSE Observability.
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: blank-page
+  namespace: fleet-local
+spec:
+  repo: https://github.com/jp-gouin/fleet-demo-app
+  branch: main
+  paths:
+    - failed-app-dataset/blank-page/k8s

@@ -1,0 +1,257 @@
+# Backend: catalog, checkout and payment services (same image + script, ROLE selects).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-api
+  labels:
+    app: catalog-api
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: catalog-api
+  template:
+    metadata:
+      labels:
+        app: catalog-api
+        app.kubernetes.io/part-of: chameleon-coffee
+      annotations:
+        # SUSE Observability agent: scrape the Prometheus endpoint of container "app".
+        ad.stackstate.com/app.check_names: '["openmetrics"]'
+        ad.stackstate.com/app.init_configs: '[{}]'
+        ad.stackstate.com/app.instances: '[{"prometheus_url": "http://%%host%%:8080/metrics", "namespace": "chameleon", "metrics": ["*"]}]'
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: ["python", "-u", "/app/shop.py"]
+          env:
+            - name: ROLE
+              value: catalog
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: shop-app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-api
+  labels:
+    app: catalog-api
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  selector:
+    app: catalog-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api
+  labels:
+    app: checkout-api
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: checkout-api
+  template:
+    metadata:
+      labels:
+        app: checkout-api
+        app.kubernetes.io/part-of: chameleon-coffee
+      annotations:
+        # SUSE Observability agent: scrape the Prometheus endpoint of container "app".
+        ad.stackstate.com/app.check_names: '["openmetrics"]'
+        ad.stackstate.com/app.init_configs: '[{}]'
+        ad.stackstate.com/app.instances: '[{"prometheus_url": "http://%%host%%:8080/metrics", "namespace": "chameleon", "metrics": ["*"]}]'
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: ["python", "-u", "/app/shop.py"]
+          env:
+            - name: ROLE
+              value: checkout
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: CATALOG_URL
+              value: "http://catalog-api"
+            - name: PAYMENT_URL
+              value: "http://payment-service"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: shop-app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-api
+  labels:
+    app: checkout-api
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  selector:
+    app: checkout-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  labels:
+    app: payment-service
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+        app.kubernetes.io/part-of: chameleon-coffee
+      annotations:
+        # SUSE Observability agent: scrape the Prometheus endpoint of container "app".
+        ad.stackstate.com/app.check_names: '["openmetrics"]'
+        ad.stackstate.com/app.init_configs: '[{}]'
+        ad.stackstate.com/app.instances: '[{"prometheus_url": "http://%%host%%:8080/metrics", "namespace": "chameleon", "metrics": ["*"]}]'
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: ["python", "-u", "/app/shop.py"]
+          env:
+            - name: ROLE
+              value: payment
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PAYMENT_FAILURE_RATE
+              value: "0.03"
+            - name: PAYMENT_LATENCY_MS
+              value: "180"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: shop-app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  labels:
+    app: payment-service
+    app.kubernetes.io/part-of: chameleon-coffee
+spec:
+  selector:
+    app: payment-service
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

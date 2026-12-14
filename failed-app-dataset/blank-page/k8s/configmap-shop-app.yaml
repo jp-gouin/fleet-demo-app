@@ -1,6 +1,7 @@
 # Python (stdlib only) backend services and the traffic generator.
 # shop.py: catalog / checkout / payment, selected by the ROLE env var.
-# shopper.py: simulated customers going through the Ingress.
+# shopper.py: simulated customers going through the Ingress (also exposes synthetic-monitoring metrics).
+# After editing, restart the pods: kubectl rollout restart deploy -n <namespace>
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -257,7 +258,26 @@ data:
     }[ROLE]
 
 
+    def init_metrics():
+        """Export business counters at 0 from startup, so an outage shows up as a
+        flat zero on dashboards instead of missing data."""
+        if ROLE == "catalog":
+            PRODUCT_VIEWS.inc(0)
+        elif ROLE == "checkout":
+            for s in ("completed", "payment_failed", "catalog_error"):
+                ORDERS.inc(0, status=s)
+            REVENUE.inc(0)
+            for p in PRICES:
+                CART_ADDS.inc(0, product=p)
+                ITEMS_SOLD.inc(0, product=p)
+        elif ROLE == "payment":
+            for r in ("approved", "declined", "error"):
+                PAYMENTS.inc(0, result=r)
+        INFLIGHT.set(0, service=ROLE)
+
+
     if __name__ == "__main__":
+        init_metrics()
         print("chameleon %s listening on :%d" % (ROLE, PORT), flush=True)
         ThreadingHTTPServer(("", PORT), Handler).serve_forever()
   shopper.py: |
@@ -271,6 +291,10 @@ data:
 
     Traffic follows a slow wave (quiet hours / rush hours) so that dashboards
     have some shape to them.
+
+    Like a synthetic monitor, it exposes Prometheus metrics on :8080/metrics:
+      shop_synthetic_sessions_total{outcome}     purchased / abandoned / browsed / bounced
+      shop_synthetic_page_requests_total{path,code}  page-load requests (HTML, CSS, JS)
     """
 
     import json
@@ -281,6 +305,7 @@ data:
     import time
     import urllib.error
     import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     TARGET = os.environ.get("TARGET_URL", "http://127.0.0.1")   # ingress controller address
     HOST = os.environ.get("HOST_HEADER", "")                     # virtual host of the Ingress
@@ -296,7 +321,13 @@ data:
         "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
     ]
 
-    stats = {"purchased": 0, "abandoned": 0, "browsed": 0, "bounced": 0}
+    OUTCOMES = ("purchased", "abandoned", "browsed", "bounced")
+    PAGE_FILES = ("/", "/assets/style.css", "/assets/app.js")
+    METRICS_PORT = int(os.environ.get("METRICS_PORT", "8080"))
+
+    stats = {o: 0 for o in OUTCOMES}                 # per-minute log summary
+    sessions_total = {o: 0 for o in OUTCOMES}        # cumulative, by outcome
+    page_requests_total = {(p, "200"): 0 for p in PAGE_FILES}  # cumulative, by (path, code)
     lock = threading.Lock()
 
 
@@ -321,7 +352,10 @@ data:
         agent = random.choice(AGENTS)
 
         # 1. Page load, like a browser: HTML, then its stylesheet and script.
-        page = [request(p, agent)[0] for p in ("/", "/assets/style.css", "/assets/app.js")]
+        page = [request(p, agent)[0] for p in PAGE_FILES]
+        with lock:
+            for p, code in zip(PAGE_FILES, page):
+                page_requests_total[(p, str(code))] = page_requests_total.get((p, str(code)), 0) + 1
         if any(code != 200 for code in page):
             return "bounced"            # blank page: the visitor gives up
 
@@ -360,6 +394,7 @@ data:
             outcome = session()
             with lock:
                 stats[outcome] += 1
+                sessions_total[outcome] += 1
             # Each shopper contributes rate/SHOPPERS sessions per minute.
             time.sleep(random.expovariate(current_rate() / SHOPPERS / 60.0))
 
@@ -374,7 +409,36 @@ data:
             print("last minute: rate=%.0f/min %s" % (current_rate(), json.dumps(snapshot)), flush=True)
 
 
+    class MetricsHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/healthz":
+                body = b'{"status":"ok"}'
+            elif self.path == "/metrics":
+                with lock:
+                    lines = ["# HELP shop_synthetic_sessions_total Simulated customer sessions by outcome.",
+                             "# TYPE shop_synthetic_sessions_total counter"]
+                    lines += ['shop_synthetic_sessions_total{outcome="%s"} %d' % (o, n) for o, n in sessions_total.items()]
+                    lines += ["# HELP shop_synthetic_page_requests_total Page-load requests (HTML, CSS, JS) by path and HTTP code.",
+                              "# TYPE shop_synthetic_page_requests_total counter"]
+                    lines += ['shop_synthetic_page_requests_total{path="%s",code="%s"} %d' % (p, c, n)
+                              for (p, c), n in sorted(page_requests_total.items())]
+                body = ("\n".join(lines) + "\n").encode()
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+
     if __name__ == "__main__":
+        threading.Thread(target=ThreadingHTTPServer(("", METRICS_PORT), MetricsHandler).serve_forever,
+                         daemon=True).start()
         print("shoppers=%d target=%s host=%s base=%s/min" % (SHOPPERS, TARGET, HOST, BASE_RATE), flush=True)
         for _ in range(SHOPPERS):
             threading.Thread(target=shopper, daemon=True).start()

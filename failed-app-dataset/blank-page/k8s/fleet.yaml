@@ -2,3 +2,5 @@
 # Everything in this bundle is healthy (pods Ready, probes green, Fleet Ready),
 # yet the storefront renders an empty white page. See README.md.
 defaultNamespace: storefront
+kustomize:
+  dir: ./
